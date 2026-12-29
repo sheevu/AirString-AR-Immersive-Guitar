@@ -1,0 +1,424 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>AirString AI · Sudarshan AI Labs</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#040616;color:white;font:14px system-ui;overflow:hidden;--mint:#74faeb}canvas#stage{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#feed{display:none}header,footer,#hero,#panel,#player{position:fixed}header,footer,.row{display:flex;align-items:center;gap:7px;justify-content:center}header{top:max(14px,env(safe-area-inset-top));left:4%;right:4%;justify-content:space-between}small,label,#status{font:11px monospace;letter-spacing:1px;color:#bbc6df}header b{color:var(--mint);margin-right:5px}button,select,a{background:#15192acc;border:1px solid #ffffff25;border-radius:24px;color:white;padding:12px;font:600 13px system-ui;cursor:pointer;transition:.2s;backdrop-filter:blur(14px)}button:active{transform:scale(.94)}button:hover,select:hover{border-color:var(--mint)}button:disabled{opacity:.45}button.on,#start{background:var(--mint);color:#052124;box-shadow:0 0 26px #55f2ff22}#hero{text-align:center;width:100%;top:16%;pointer-events:none;animation:rise .8s ease-out}h1{font-size:clamp(40px,9vw,100px);letter-spacing:-.075em;margin:0;line-height:1.15}i{font-weight:400;color:var(--mint)}#note{font:600 28px system-ui}#wave{display:block;margin:auto;width:160px;height:32px}footer{bottom:max(15px,env(safe-area-inset-bottom));width:100%;flex-direction:column;pointer-events:none}footer button,footer select{pointer-events:auto}#hint{max-width:92%;text-align:center;text-wrap:balance;text-shadow:0 1px 5px black;line-height:1.45;margin:4px}#start{font-size:16px;padding:15px 36px}#panel,#player{background:#0c1022f5;border:1px solid #ffffff21;box-shadow:0 20px 90px #000a;backdrop-filter:blur(18px);border-radius:24px;padding:18px;right:3%;width:min(390px,94%);max-height:85dvh;overflow:auto;top:8%}#panel label{display:flex;align-items:center;justify-content:space-between;margin:10px 0;letter-spacing:0;font-size:13px}select,input[type=range]{width:58%;min-width:0;accent-color:var(--mint)}select{padding:9px;background:#1a2035}#panel .row{flex-wrap:wrap}#player video{width:100%;max-height:54vh}#player a{display:inline-block;text-decoration:none}#tip{color:var(--mint);animation:pulse 2s infinite;letter-spacing:1px;font:12px monospace}#hud{position:fixed;right:3%;bottom:3%;padding:10px}#xrbar{position:fixed;bottom:5%;left:0;width:100%;text-align:center}#xrbar:before{content:attr(data-info);display:block;margin:10px;text-shadow:1px 1px 4px black}
+[hidden],.clean header,.clean footer,.clean #hero,.clean #panel,.intro #hud,.intro #note,.intro #wave,body:not(.intro) h1,body:not(.intro) #start,body:not(.intro) #sub{display:none!important}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}@keyframes pulse{50%{opacity:.55;transform:scale(1.03)}}
+@media(max-width:560px){button{padding:11px 9px;font-size:12px}header small,#status{font-size:10px;letter-spacing:0}#hud{bottom:auto;top:8%}#hero{top:14%}}
+@media(max-height:570px){#hero{top:10%}h1{font-size:35px}#sub,#wave,#tip{display:none}footer{bottom:4px;gap:3px}button,#start{padding:7px 10px}#hint{font-size:12px}#hud{bottom:1%;right:1%}}
+</style><body class=intro>
+<video id=feed muted playsinline></video><canvas id=stage></canvas>
+<header><small><b>≋</b> SUDARSHAN AI LABS</small><span id=status>● STANDBY</span><button id=settings>Studio</button></header>
+<div id=hero><h1>AirString <i>AI</i></h1><small id=sub>GESTURE INSTRUMENT</small><div id=note>Ready</div><canvas id=wave width=320 height=64></canvas></div>
+<footer><div id=tip>PINCH &nbsp; → &nbsp; STRETCH &nbsp; → &nbsp; RELEASE</div><div id=hint>Play with one hand. Camera processing stays on this device.</div>
+<button id=start>Start Playing &nbsp; ▷</button>
+<div class=row><button id=cam>Camera</button><button id=touch>Touch</button><button id=ar>Spatial AR</button><button id=chord>Lead</button><button id=rec>● Rec</button></div></footer>
+<button id=hud>Hide</button>
+<section id=panel hidden><div class=row><strong>Sound & motion</strong><button id=done>Done</button></div><div id=fields></div>
+<div class=row><button id=flip>Flip camera</button><button id=reset>Recalibrate</button><button id=full>Fullscreen</button><button id=snap>Screenshot</button><button id=replay disabled>Last take</button></div>
+<p>Pinch to grab. Move sideways to choose notes and up or down to bend. Swipe across the strings to strum. Roll your wrist for vibrato. Close your fist to mute or hold a palm open for 2 seconds to reset.</p>
+<p>Spatial AR uses headset hands or device selection. Pinch or tap to place. Use both pinches to resize and rotate. Aim at a surface for surface placement.</p></section>
+<section id=player hidden><video controls playsinline></video><a download>Save take</a> <button id=close>Close</button></section>
+<div id=xrbar hidden><button id=place>Place again</button> <button id=xplay>Strum</button> <button id=exit>Exit AR</button></div>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),c=$('stage'),v=$('feed'),g=c.getContext('2d',{alpha:false}),hint=$('hint'),statusEl=$('status'),wave=$('wave').getContext('2d')
+const sub=(a,b)=>a.map((x,i)=>x-b[i]),add=(a,b)=>a.map((x,i)=>x+b[i]),mul=(a,k)=>a.map(x=>x*k),mix=(a,b,k)=>add(a,mul(sub(b,a),k)),dist=(a,b)=>Math.hypot(...sub(a,b)),clamp=x=>Math.min(1,Math.max(0,x))
+
+const scales=[[0,2,4,7,9],[0,3,5,7,10],[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,1,4,5,7,8,11],[0,2,4,6,7,11],[0,3,5,6,7,10],[0,2,5,7,9]]
+const colors=['50fffa 458aff 9955ff ff68ed','84dbff 856eff c685ff f4bfff','fff6ba ffd254 ff9233 ffdb86','ffffff 77eaff 357bff d9ffff','94ffdd 36ffad 35cfdf b58bff','ffca75 ff6855 e656a2 ffe396','ffffff cefaff bde0ff ffffff','8da3ff 5361da 6048ae d19bff'].map(x=>x.split(' ').map(h=>'#'+h))
+const opts={}
+for(let [key,title,list] of [
+ ['inst','Instrument','Premium Acoustic Guitar|Electric Guitar|Classical Nylon Guitar|Indian Sitar|Sarod|Celestial Harp|Grand Piano|Cinematic Ambient Strings|Futuristic Synthwave|Meditation and Relaxation'],
+ ['scale','Scale','Major Pentatonic|Minor Pentatonic|Major|Natural Minor|Raga inspired|Cinematic Ambient|Blues|Relaxation'],
+ ['theme','Light','Neon Cyberpunk|Cosmic Galaxy|Golden Energy|Electric Lightning|Aurora Borealis|Indian Classical|Minimal Crystal|Deep Space'],
+ ['hands','Hands','Single|Dual'],['guide','Tuning','Guided|Free · chromatic'],['assist','Backing','Off|Adaptive'],['sync','Rhythm','Immediate|Grid · 100 BPM'],
+ ['surface','AR placement','Midair|Table or floor|Vertical wall'],['size','AR size',65],['angle','AR rotation',50],
+ ['vol','Volume',68],['sense','Sensitivity',50],['tension','Tension',52],['wet','Reverb',22],['fx','Chorus / delay',18]]){
+ let l=document.createElement('label'),sel=typeof list==='string',el=document.createElement(sel?'select':'input')
+ l.textContent=title;l.append(el);$('fields').append(l);el.id=key
+ if(sel)list.split('|').forEach((x,i)=>el.add(new Option(x,i)));else{el.type='range';el.value=list}
+ el.oninput=()=>{opts[key]=+el.value;if(ctx)levels();if(key==='hands'){clearHands();home()};if(key==='theme')document.body.style.setProperty('--mint',colors[opts.theme][0])}
+ opts[key]=+el.value
+}
+let ctx,master,wet,fx,bus,scope,dest,voices=[],events=[],lastHit=-100,lastAssist=-10,chords=false,mode=-1,session=null,amp=0,latest=null
+const samples=new Float32Array(512),hz=m=>440*2**((m-69)/12),nameOf=m=>'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ')[m%12]+(Math.floor(m/12)-1)
+function pitch(u){
+ let s=opts.guide?Array.from({length:12},(_,i)=>i):scales[opts.scale],i=Math.round(clamp(u)*s.length*2)
+ return 48+12*Math.floor(i/s.length)+s[i%s.length]
+}
+function levels(){for(let [node,k,m] of [[master,'vol',.009],[wet,'wet',.006],[fx,'fx',.004]])node.gain.setTargetAtTime(opts[k]*m,ctx.currentTime,.018)}
+function sound(){
+ if(!ctx){
+ ctx=new AudioContext({latencyHint:'interactive'});master=ctx.createGain();wet=ctx.createGain();fx=ctx.createGain();bus=ctx.createBiquadFilter();bus.type='lowpass';bus.frequency.value=8200
+ let comp=ctx.createDynamicsCompressor();comp.threshold.value=-19;comp.ratio.value=6;comp.attack.value=.003;comp.release.value=.22
+ let conv=ctx.createConvolver(),buf=ctx.createBuffer(2,ctx.sampleRate*1.85,ctx.sampleRate)
+ for(let j=0;j<2;j++){let x=buf.getChannelData(j);for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*(1-i/x.length)**4}
+ conv.buffer=buf;bus.connect(conv).connect(wet).connect(comp);bus.connect(comp)
+ let echo=ctx.createDelay(),chorus=ctx.createDelay(),osc=ctx.createOscillator(),depth=ctx.createGain()
+ echo.delayTime.value=.23;chorus.delayTime.value=.018;osc.frequency.value=.62;depth.gain.value=.002
+ osc.connect(depth).connect(chorus.delayTime);osc.start();bus.connect(chorus).connect(fx);bus.connect(echo).connect(fx);fx.connect(comp)
+ scope=ctx.createAnalyser();scope.fftSize=512;let limiter=ctx.createWaveShaper();limiter.curve=Float32Array.from({length:2049},(_,i)=>.97*Math.tanh((i/1024-1)*1.16))
+ comp.connect(master).connect(limiter).connect(scope).connect(ctx.destination)
+ if(ctx.createMediaStreamDestination){dest=ctx.createMediaStreamDestination();scope.connect(dest)}
+ levels()
+ }
+ return ctx.resume()
+}
+// Partial amplitudes, attack, decay and inharmonicity
+const timbres=[
+ [[1,.68,.31,.13,.21,.1,.04],.004,2.9,.00004],[[1,.78,.44,.42,.13,.18,.09],.006,3.7,.00008],
+ [[1,.43,.15,.07,.025],.009,2.7,.00002],[[.8,.75,.56,.22,.37,.32,.17,.18,.11],.005,4.6,.00017],
+ [[1,.63,.49,.31,.24,.12,.14],.003,3.6,.00013],[[1,.32,.19,.08,.06],.009,5,.00008],
+ [[1,.67,.23,.32,.09,.06],.005,5.4,.00024],[[1,.52,.4,.28,.16,.09],.24,6,.00001],
+ [[1,.25,.39,.16,.22,.12],.028,3,.00001],[[1,.13,.06,.03],.09,7,.00003]]
+function fade(o){let t=ctx.currentTime;o.g.gain.setTargetAtTime(0,t,.013);for(let n of o.nodes)n.stop(t+.075)}
+function mute(){voices.forEach(fade);voices=[];events=[];latest=null;$('note').textContent='Muted'}
+function voice(m,t,power,pan,xyz,bend=0){
+ let [weights,attack,life,inh]=timbres[opts.inst],f=hz(m),out=ctx.createGain(),nodes=[]
+ voices=voices.filter(o=>o.end>ctx.currentTime);while(voices.length>=22)fade(voices.shift())
+ let spatial=xyz?ctx.createPanner():ctx.createStereoPanner()
+ if(xyz){spatial.setPosition(...xyz);spatial.refDistance=.55}else spatial.pan.value=pan*.72
+ out.gain.value=.22*power;out.connect(spatial).connect(bus)
+ weights.forEach((w,i)=>{
+ let k=i+1,o=ctx.createOscillator(),a=ctx.createGain(),d=life/(1+i*(opts.inst===7?.05:.36)),peak=w*(i?(.5+.5*power):1)
+ o.frequency.value=f*k*(1+inh*k*k);o.detune.setValueAtTime(bend+8,t);o.detune.linearRampToValueAtTime(bend,t+.05)
+ a.gain.setValueAtTime(0,t);a.gain.linearRampToValueAtTime(peak,t+attack);a.gain.exponentialRampToValueAtTime(.33*peak,t+attack+d*.17);a.gain.exponentialRampToValueAtTime(.00001,t+attack+d)
+ o.connect(a).connect(out);o.start(t);o.stop(t+attack+d+.01);nodes.push(o)})
+ voices.push({g:out,nodes,end:t+life+attack,bend})
+}
+function triad(m){
+ let s=opts.guide?Array.from({length:12},(_,i)=>i):scales[opts.scale],base=m%12,steps=s.map(x=>(x-base+12)%12)
+ let third=steps.includes(4)?4:steps.includes(3)?3:steps.includes(5)?5:0
+ let chord=[0,third,steps.includes(7)?7:0].filter((v,i,a)=>a.indexOf(v)===i)
+ if(chord.length<3){let candidate=steps.find(x=>x>third+1&&x<10&&!chord.includes(x));if(candidate)chord.push(candidate)}
+ return Array.from({length:6},(_,i)=>m+chord[i%chord.length]+12*Math.floor(i/chord.length)-(m>59?12:0))
+}
+function fire(u,power=.65,strum=false,bend=0,xyz=null){
+ if(!ctx||ctx.state==='suspended')return
+ let now=ctx.currentTime;if(now-lastHit<.082)return
+ lastHit=now;let t=opts.sync?Math.ceil(now/.15)*.15:now+.002,m=pitch(u),notes=chords||strum?triad(m):[m]
+ power=Math.min(1,Math.max(.22,power));notes.forEach((n,i)=>voice(n,t+i*.017,power/Math.sqrt(notes.length),2*u-1,xyz,bend))
+ if(opts.assist&&t-lastAssist>.44){lastAssist=t;let a=triad(m);voice(m-12,t,.34,0,xyz);voice(a[1+Math.floor(Math.random()*(a.length-1))]-(m>59?0:12),t+.15,.22,-.5,xyz)}
+ events.push({u,m,t,power,bend,strum:notes.length>1})
+}
+function audioFrame(){
+ if(!ctx)return
+ scope.getFloatTimeDomainData(samples);amp=0;for(let x of samples)amp+=x*x;amp=Math.min(1,Math.sqrt(amp/512)*6)
+ let now=ctx.currentTime-Math.min(.09,ctx.outputLatency||ctx.baseLatency||0)
+ while(events.length&&events[0].t<=now+.009){
+ latest=events.shift();let {m,u,power,bend}=latest
+ $('note').textContent=nameOf(m)+' · '+(hz(m)*2**(bend/1200)).toFixed(1)+' Hz';$('tip').hidden=true;hint.hidden=true
+ if(mode!==2)burst(mix(...pair,u),Math.floor(12+power*38),power)
+ }
+ wave.clearRect(0,0,320,64);wave.beginPath();wave.strokeStyle=colors[opts.theme][0];wave.lineWidth=2
+ for(let i=0;i<320;i++)wave.lineTo(i,32+samples[i]*60);wave.stroke()
+ return now
+}
+
+let trackScore=0,lastPoint, W,H,pair=[],cursor=null,held=false,side=0,prev=0,openAt=0,fist=false,roll=0,bend=0,span=0,marks=[],cal=0,touchId=null,grabY=0,stretch=1
+let model,stream,seq=0,facing='user',lastFrame=0,quality=1,frameId,tracking=false
+function home(y=.49){pair=[[.09*W,y*H],[.91*W,y*H]];stretch=1}
+function clearHands(){lastPoint=null;marks=[];held=false;cursor=null;prev=side=openAt=cal=span=bend=trackScore=0;fist=false;touchId=null}
+function reset(){clearHands();home();latest=null;hint.hidden=false;hint.textContent=mode===1?'Show your hand, then pinch and release.':'Drag and release along the strings.'}
+function resize(){W=innerWidth;H=innerHeight;let d=Math.min(devicePixelRatio,quality?1.8:1);c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);home();clearHands()}
+onresize=resize;resize()
+const edges=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]]
+function project(p){let [a,b]=pair,d=sub(b,a),l=Math.max(.001,dist(a,b)),q=sub(p,a);return [(d[0]*q[0]+d[1]*q[1])/l/l,(d[0]*q[1]-d[1]*q[0])/l]}
+function move(p,gap,t,speed){
+ let [u,off]=project(p),sens=.6+opts.sense*.009,vel=clamp(.3+speed*.18*sens),band=Math.max(7,H*.013)/sens
+ cursor=p
+ if(!held&&gap<.23+.1*sens){held=true;grabY=p[1];side=0}
+ if(held){
+ bend=Math.max(-200,Math.min(200,(grabY-p[1])*500/H))
+ if(gap>.52+.07*sens){held=false;fire(clamp(u),vel,false,bend);side=0}
+ return}
+ if(u<0||u>1){side=0;return}
+ if(Math.abs(off)>band){let next=Math.sign(off);if(side&&side!==next&&speed>.22/sens)fire(u,vel,speed>3.9/sens);side=next}
+}
+function playHands(raw,t,score=1){
+ if(!raw.length){statusEl.textContent='CAM · SHOW HAND';clearHands();return}
+ if(raw.length!==marks.length||t-prev>220)clearHands()
+ let dt=Math.max(10,t-prev),old=cursor;prev=t
+ marks=raw.map((h,j)=>h.map((p,i)=>{
+ let last=marks[j]?.[i];if(!last)return p
+ let delta=dist(last,p),k=.2+.79*clamp(delta/(.035*Math.min(W,H)))
+ return mix(last,p,k+Math.min(.09,delta*.002))}))
+ let hand=marks.at(-1),size=Math.max(12,dist(hand[0],hand[9]),dist(hand[5],hand[17]))
+ span=span?.87*span+.13*size:size
+ let tip=hand[8],gap=dist(hand[4],tip)/span,speed=old?dist(old,tip)*1000/dt/span:0
+ let ext=[8,12,16,20].map(i=>dist(hand[i],hand[0])/Math.max(1,dist(hand[i-2],hand[0])))
+ let angle=Math.atan2(hand[17][1]-hand[5][1],hand[17][0]-hand[5][0])
+ if(!cal)roll=angle
+ cal++;trackScore=.4*trackScore+.6*(.45*score+.35*hand.filter(([x,y])=>x>=0&&x<=W&&y>=0&&y<=H).length/21+.2*(1-clamp(Math.abs(span-size)/span)))
+ statusEl.textContent='CAM · '+(cal<4?'CALIBRATING':marks.length+' HAND · '+Math.round(trackScore*100)+'%')
+ if(cal<4){cursor=tip;return}
+ if(ext.every(x=>x<.99)){if(!fist)mute();fist=true;held=false;side=openAt=0;cursor=tip;return}
+ fist=false
+ if(ext.every(x=>x>1.12)&&gap>.7&&speed<.9){
+ if(!openAt)openAt=t
+ if(t-openAt>=2000){home(.25+.42*clamp((hand[9][1]/H-.25)/.42));openAt=Infinity;side=0;statusEl.textContent='CENTERED'}
+ }else openAt=0
+ if(marks.length===2){
+ let a=marks[0][8],b=[Math.max(a[0]+.16*W,Math.min(.98*W,tip[0]+.16*W)),.49*H]
+ pair=[mix(pair[0],a,.65),mix(pair[1],b,.45)];stretch=.6+dist(...pair)/W
+ }
+ if(marks.length===1&&stretch!==1)home()
+ let rot=Math.sin(angle-roll);roll+=rot*.04
+ let vib=rot*36*Math.sin(ctx.currentTime*32)
+ if(!held&&latest&&ctx.currentTime-latest.t<1.15&&lastPoint&&Math.abs(project(tip)[0]-lastPoint[0])<.12)vib+=Math.max(-150,Math.min(150,(lastPoint[1]-tip[1])*340/H))
+ for(let vo of voices)if(vo.end>ctx.currentTime)for(let o of vo.nodes)o.detune.setTargetAtTime(vo.bend+vib,ctx.currentTime,.025)
+ if(old&&speed>1)burst(tip,2,.25)
+ let before=lastHit;move(tip,gap,t,speed);if(before!==lastHit)lastPoint=[project(tip)[0],tip[1]]
+}
+function stop(){seq++;if(frameId&&v.cancelVideoFrameCallback)v.cancelVideoFrameCallback(frameId);stream?.getTracks().forEach(x=>x.stop());stream=null;v.srcObject=null;tracking=false;clearHands();home();events=[];latest=null;particles.length=0}
+function select(i,msg){
+ mode=i;document.body.classList.remove('intro');$('panel').hidden=true
+ ;['touch','cam','ar'].forEach((k,j)=>$(k).classList.toggle('on',i===j))
+ $('cam').textContent=i===1?'Stop cam':'Camera';statusEl.textContent=['TOUCH','CAM · LOADING','WEBXR'][i];hint.hidden=false;hint.textContent=msg;$('tip').hidden=i!==1
+}
+function touch(msg){sound();stop();select(0,msg||'Drag sideways for notes. Pull down and release to play.')}
+let loading
+async function camera(){
+ sound();stop();select(1,'Allow camera access. Hold one hand in view.');let id=seq
+ try{
+ let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:quality?960:640},frameRate:{ideal:30}},audio:false})
+ if(id!==seq)return s.getTracks().forEach(t=>t.stop())
+ stream=v.srcObject=s;await v.play();if(id!==seq)return
+ hint.textContent='Preparing hand tracking…'
+ if(!model){
+ let url='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14'
+ loading??=import(url+'/vision_bundle.mjs').then(async M=>M.HandLandmarker.createFromOptions(await M.FilesetResolver.forVisionTasks(url+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2,minTrackingConfidence:.55,minHandPresenceConfidence:.58}))
+ model=await loading}
+ if(id!==seq)return
+ hint.textContent='Pinch, move sideways, then release. Or sweep across the strings.'
+ tracking=true;lastFrame=-1
+ function detect(){
+ if(id!==seq||!tracking)return
+ try{
+ if(!document.hidden&&v.readyState>=2&&v.currentTime!==lastFrame){
+ lastFrame=v.currentTime;let t=performance.now(),s=Math.max(W/v.videoWidth,H/v.videoHeight),res=model.detectForVideo(v,t)
+ let hands=res.landmarks.map((h,i)=>({score:res.handedness?.[i]?.[0]?.score||0,points:h.map(q=>[W/2+(q.x-.5)*(facing==='user'?-1:1)*v.videoWidth*s,H/2+(q.y-.5)*v.videoHeight*s])}))
+ if(!opts.hands&&hands.length>1&&cursor)hands.sort((a,b)=>dist(a.points[8],cursor)-dist(b.points[8],cursor))
+ hands=hands.slice(0,opts.hands+1).sort((a,b)=>a.points[0][0]-b.points[0][0])
+ playHands(hands.map(h=>h.points),t,hands.at(-1)?.score)}
+ frameId=v.requestVideoFrameCallback?v.requestVideoFrameCallback(detect):requestAnimationFrame(detect)
+ }catch(e){touch('Tracking stopped. Tap Camera to retry.')}}
+ detect()
+ }catch(e){if(id===seq){loading=null;touch(e.name==='NotAllowedError'?'Camera blocked. Allow access in browser settings, then tap Camera.':'Camera or tracking unavailable. Check connection and retry Camera. Touch is ready.')}}
+}
+$('cam').onclick=()=>mode===1?touch():camera();$('start').onclick=camera;$('touch').onclick=()=>touch()
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';camera()}
+$('chord').onclick=()=>{$('chord').textContent=(chords=!chords)?'Chords':'Lead';$('chord').classList.toggle('on',chords)}
+c.onpointerdown=e=>{if(mode===-1)touch();if(mode!==0||touchId!==null)return;sound();c.setPointerCapture(e.pointerId);touchId=e.pointerId;cursor=[e.clientX,e.clientY];grabY=e.clientY;held=true;prev=e.timeStamp}
+c.onpointermove=e=>{if(touchId!==e.pointerId)return;cursor=[e.clientX,e.clientY];burst(cursor,2,.3)}
+c.onpointerup=e=>{if(touchId!==e.pointerId)return;let dy=grabY-e.clientY,spd=Math.abs(dy)/Math.max(10,e.timeStamp-prev);fire(clamp(project([e.clientX,e.clientY])[0]),.58+spd*.3,spd>1,Math.max(-200,Math.min(200,dy*500/H)));clearHands()}
+c.onpointercancel=clearHands
+let particles=[],pool=[],stars=Array.from({length:155},()=>[Math.random(),Math.random(),Math.random()])
+function burst(p,n,k){for(let i=0;i<n&&particles.length<(quality?200:60);i++){
+ let o=pool.pop()||{};o.x=p[0];o.y=p[1];o.dx=(Math.random()-.5)*560*k;o.dy=(Math.random()-.5)*520*k;o.t=performance.now();particles.push(o)}}
+function line(a,b){g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()}
+function ring(p,r,col,w=1){g.strokeStyle=col;g.lineWidth=w;g.beginPath();g.arc(...p,r,0,Math.PI*2);g.stroke()}
+let slow=0,lastDraw=0
+function paint(t){
+ requestAnimationFrame(paint);if(document.hidden||mode===2)return
+ let now=audioFrame(),dt=latest?Math.max(0,now-latest.t):10,env=Math.exp(-dt*3)*(latest?.power||0)
+ if(t-lastDraw>26)slow++;else slow=Math.max(0,slow-1);lastDraw=t
+ if(slow>30&&quality&&!held){quality=0;resize();stream?.getVideoTracks()[0]?.applyConstraints({width:{ideal:640},frameRate:{ideal:24}}).catch(()=>{})}
+ let pal=colors[opts.theme],intro=mode===-1
+ g.fillStyle='#050717';g.fillRect(0,0,W,H)
+ if(mode===1&&v.readyState>=2){
+ let s=Math.max(W/v.videoWidth,H/v.videoHeight);g.save();g.translate(W/2,H/2);g.scale(facing==='user'?-s:s,s);g.drawImage(v,-v.videoWidth/2,-v.videoHeight/2);g.restore()
+ let shade=g.createLinearGradient(0,0,0,H);['#030518c9','#03051828','#030518c9'].forEach((col,i)=>shade.addColorStop(i/2,col));g.fillStyle=shade;g.fillRect(0,0,W,H)
+ }else{
+ for(let i of [0,2]){let x=W*(i?.8:.2),r=Math.max(W*.53,H*.48),a=g.createRadialGradient(x,H*.48,0,x,H*.48,r);a.addColorStop(0,pal[i]+'31');a.addColorStop(1,pal[i]+'00');g.fillStyle=a;g.fillRect(0,0,W,H)}
+ for(let [x,y,k] of stars){g.fillStyle=pal[k>.5?0:3]+'77';g.fillRect(x*W,(y*H-t*.009*k+H*100)%H,k*2,k*2)}
+ }
+ let [a,b]=pair,grad=g.createLinearGradient(...a,...b);pal.forEach((x,i)=>grad.addColorStop(i/3,x))
+ let at=held&&cursor?Math.min(.98,Math.max(.02,project(cursor)[0])):.5
+ let pull=held&&cursor?sub(cursor,mix(a,b,at)):[0,0],ten=(.6+opts.tension*.012)*stretch
+ g.save();g.globalCompositeOperation='lighter'
+ let N=quality?110:54
+ for(let j=-2;j<=2;j++){
+ let col=pal[(j+2)%4];g.beginPath()
+ for(let i=0;i<=N;i++){
+ let u=i/N,p=add(mix(a,b,u),mul(pull,Math.min(u/at,(1-u)/(1-at)))),sin=Math.sin(Math.PI*u)
+ let phase=dt*ten*(26+Math.sqrt(hz(latest?.m||48))) -Math.abs(u-(latest?.u||0))*12
+ p[1]+=sin*(j*(intro?23:10)+Math.sin(t*.0018+u*6+j)*((intro?17:3)+amp*13)+env*31*Math.sin(phase+j*.55)+(opts.theme===3?Math.random()*6:0))
+ g.lineTo(...p)
+ if(i%13===0){g.fillStyle=col;g.fillRect(p[0]-1,p[1]-1,2,2)}
+ }
+ g.strokeStyle=j?col:grad;g.shadowColor=col;g.shadowBlur=quality?14+env*12:0
+ g.globalAlpha=.13;g.lineWidth=6+amp*9;g.stroke();g.globalAlpha=j?.62:1;g.lineWidth=j?1.2:2.5;g.stroke()
+ if(!j){g.strokeStyle='white';g.lineWidth=.9;g.stroke()}
+ }
+ g.globalAlpha=1;g.shadowBlur=0
+ for(let i=0;i<(opts.theme===6?5:24);i++){let u=(i/24+t*.00009*(1+i%3))%1,p=mix(a,b,u);g.fillStyle=pal[i%4];g.fillRect(p[0],p[1]+Math.sin(t*.002+i)*16,2+amp*3,2)}
+ for(let p of pair){ring(p,6,'white',3);ring(p,12+amp*8,pal[0],1.5);ring(p,17,pal[1]+'55')}
+ if(dt<.55){g.globalAlpha=1-dt/.55;ring(mix(a,b,latest.u),10+dt*160,pal[3],2);g.globalAlpha=1}
+ for(let i=particles.length-1;i>=0;i--){let o=particles[i],k=(t-o.t)/700;if(k>1){pool.push(o);particles.splice(i,1);continue}
+ let x=o.x+k*o.dx,y=o.y+k*o.dy+90*k*k;g.globalAlpha=clamp(1-k);g.strokeStyle=i%3?pal[i%4]:'#ffdc89';g.lineWidth=2;line([x,y],[x-o.dx*.035,y-o.dy*.035])}
+ g.restore()
+ if(intro||mode===1&&!cal){
+ let f=t*.002,mid=[W*.5,H*.49+Math.sin(f)*24],r=10+13*(1+Math.cos(f))
+ ring(add(mid,[r,0]),9,pal[0],2);ring(add(mid,[-r,0]),9,pal[3],2)
+ }
+ for(let h of marks){g.strokeStyle=pal[0]+'66';g.lineWidth=1.4;for(let [i,j] of edges)line(h[i],h[j]);ring(h[4],7,pal[3],2)}
+ if(openAt&&Number.isFinite(openAt)&&cursor){g.beginPath();g.arc(...cursor,26,-Math.PI/2,-Math.PI/2+Math.PI*2*clamp((t-openAt)/2000));g.strokeStyle=pal[0];g.stroke()}
+ if(cursor){ring(cursor,held?18:11,held?'#ffda70':pal[0],3);ring(cursor,5,'white')}
+ if(!intro&&dist(a,b)>240){g.textAlign='center';g.font='bold 12px system-ui';for(let i=0;i<=6;i++){let p=mix(a,b,i/6);g.fillStyle='#06091ba8';g.fillRect(p[0]-14,p[1]+34,28,18);g.fillStyle='#fff';g.fillText(nameOf(pitch(i/6)),p[0],p[1]+48)}}
+}
+requestAnimationFrame(paint)
+
+function renderer(gl){
+ let program=gl.createProgram()
+ function shader(type,src){
+ let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s)
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s))
+ gl.attachShader(program,s)}
+ shader(gl.VERTEX_SHADER,`attribute vec3 pos,col;attribute float size;uniform mat4 proj,view;uniform float height;varying mediump vec3 rgb;
+ void main(){gl_Position=proj*view*vec4(pos,1.);gl_PointSize=max(1.,size*height*proj[1][1]/(2.*gl_Position.w));rgb=col;}`)
+ shader(gl.FRAGMENT_SHADER,`precision mediump float;varying mediump vec3 rgb;
+ void main(){float r=length(gl_PointCoord-.5)*2.;float a=pow(max(0.,1.-r),3.);gl_FragColor=vec4(rgb*a,a);}`)
+ gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('WebGL link')
+ gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+ for(let [name,n,offset] of [['pos',3,0],['col',3,12],['size',1,24]]){
+ let i=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,28,offset)}
+ gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
+ let loc=n=>gl.getUniformLocation(program,n),pr=loc('proj'),vw=loc('view'),ht=loc('height')
+ return (layer,pose,data)=>{
+ gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW)
+ for(let eye of pose.views){
+ let r=layer.getViewport(eye);gl.viewport(r.x,r.y,r.width,r.height)
+ gl.uniformMatrix4fv(pr,false,eye.projectionMatrix);gl.uniformMatrix4fv(vw,false,eye.transform.inverse.matrix);gl.uniform1f(ht,r.height)
+ gl.drawArrays(gl.POINTS,0,data.length/7)}
+ }
+}
+
+let arOK=false
+navigator.xr?.isSessionSupported('immersive-ar').then(ok=>arOK=ok).catch(()=>{})
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),unit=a=>mul(a,1/(Math.hypot(...a)||1)),cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a]
+async function spatial(){
+ if(session)return
+ sound();if(!navigator.xr||!arOK){touch('Spatial AR unavailable here. Choose Camera for hand tracking or play by touch.');return}
+ if(recording?.state==='recording')recording.stop()
+ stop();select(2,'Starting spatial AR');let s,bar=$('xrbar')
+ try{
+ s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['local'],optionalFeatures:['hand-tracking','hit-test','anchors','dom-overlay','light-estimation','depth-sensing'],domOverlay:{root:bar},depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32']}})
+ session=s;bar.hidden=false
+ let anchor,source,probe,locked=false,ready=false,center,right,up,span3=.72,needsPlace=false,pin=false,contact=false,prior=null,grab=null,ignore=0
+ function release(){anchor?.delete();anchor=null;locked=false;ready=false;grab=null;contact=false}
+ s.onend=()=>{release();source?.cancel();session=null;bar.hidden=true;ctx.listener.setPosition(0,0,0);ctx.listener.setOrientation(0,0,-1,0,1,0);touch('Spatial session ended. Touch is ready.')}
+ let gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true,alpha:true})
+ await gl.makeXRCompatible()
+ let space=await s.requestReferenceSpace('local'),viewer=await s.requestReferenceSpace('viewer'),layer=new XRWebGLLayer(s,gl),draw=renderer(gl)
+ s.updateRenderState({baseLayer:layer})
+ if(s.requestHitTestSource&&opts.surface)try{source=await s.requestHitTestSource({space:viewer})}catch{}
+ if(s.requestLightProbe)try{probe=await s.requestLightProbe()}catch{}
+ let buffer=new Float32Array(7*18000),idx=0,brightness=1
+ function point(p,color,size){if(idx+7>buffer.length)return;for(let x of p)buffer[idx++]=x;for(let x of color)buffer[idx++]=x*brightness;buffer[idx++]=size}
+ function choose(){if(!locked){needsPlace=true;return}if(!pin&&center&&performance.now()>ignore)fire(.5,.76,true,0,center)}
+ bar.addEventListener('beforexrselect',e=>e.preventDefault(),{signal:undefined});$('place').onclick=()=>{release();ignore=performance.now()+350};$('exit').onclick=()=>s.end();$('xplay').onclick=choose
+ s.onselect=e=>{if(!e.inputSource.hand){
+ let axis=e.inputSource.targetRaySpace&&e.frame.getPose(e.inputSource.targetRaySpace,space)?.transform.matrix
+ if(locked&&axis){
+ let origin=Array.from(axis.slice(12,15)),ray=mul(Array.from(axis.slice(8,11)),-1),normal=cross(right,up),den=dot(ray,normal)
+ if(Math.abs(den)>.001){let p=add(origin,mul(ray,dot(sub(center,origin),normal)/den));fire(clamp(.5+dot(sub(p,center),right)/span3),.78,false,0,p);return}}
+ choose()}}
+ function frame(t,f){
+ s.requestAnimationFrame(frame);let pose=f.getViewerPose(space);if(!pose)return
+ idx=0;let now=audioFrame(),M=pose.transform.matrix,head=Array.from(M.slice(12,15)),forward=mul(Array.from(M.slice(8,11)),-1),vertical=Array.from(M.slice(4,7))
+ ctx.listener.setPosition(...head);ctx.listener.setOrientation(...forward,...vertical)
+ if(probe){let light=f.getLightEstimate(probe)?.primaryLightIntensity;if(light)brightness=.65+.35*clamp(light.x)}
+ let hands=[]
+ for(let src of s.inputSources){
+ if(!src.hand)continue
+ let joint=name=>{let p=f.getJointPose(src.hand.get(name),space)?.transform.position;return p&&[p.x,p.y,p.z]}
+ let tip=joint('index-finger-tip'),thumb=joint('thumb-tip')
+ if(tip&&thumb){hands.push({tip,thumb,id:src.handedness,gap:dist(tip,thumb)});point(tip,[1,1,1],.035);point(thumb,[.2,.9,1],.025)}
+ }
+ hands.sort((a,b)=>a.id.localeCompare(b.id))
+ let h=hands.at(-1),down=h&&h.gap<(pin?.043:.025),hit
+ if(!locked){
+ ready=true;center=add(head,mul(forward,.55));right=unit(cross(forward,[0,1,0]));up=[0,1,0]
+ if(source){
+ ready=false;hit=f.getHitTestResults(source)[0];let mat=hit?.getPose(space)?.transform.matrix
+ if(mat){let normal=Array.from(mat.slice(4,7));ready=opts.surface===1?Math.abs(normal[1])>.72:Math.abs(normal[1])<.35
+ if(ready){center=add(Array.from(mat.slice(12,15)),mul(normal,.05));if(opts.surface===1)up=unit(cross(normal,right));else right=unit(cross(up,normal))}}
+ }
+ let angle=(opts.angle-50)*.0314,r=right
+ right=add(mul(r,Math.cos(angle)),mul(up,Math.sin(angle)));up=add(mul(up,Math.cos(angle)),mul(r,-Math.sin(angle)));span3=.25+opts.size*.008
+ bar.dataset.info=!ready?'Aim at the selected surface':(opts.surface&&!source?'Midair fallback · ':'')+'Pinch or tap to place'
+ if((needsPlace||down&&!pin)&&ready){
+ locked=true;bar.dataset.info='Sweep to play · Pinch both to move'
+ if(f.createAnchor)try{let origin=center;f.createAnchor(new XRRigidTransform({x:center[0],y:center[1],z:center[2]}),space).then(a=>{if(locked&&center===origin)anchor=a;else a.delete()}).catch(()=>{})}catch{}
+ }
+ needsPlace=false
+ }else{
+ if(anchor){let p=f.getPose(anchor.anchorSpace,space)?.transform.position;if(p)center=[p.x,p.y,p.z]}
+ if(hands.length===2&&hands.every(x=>x.gap<.033)){
+ anchor?.delete();anchor=null;center=mix(hands[0].tip,h.tip,.5);right=unit(sub(h.tip,hands[0].tip));up=unit(cross(right,forward));span3=Math.max(.22,dist(h.tip,hands[0].tip));grab=null;contact=true
+ }else if(h){
+ let q=sub(h.tip,center),u=dot(q,right)/span3+.5,p=add(center,mul(right,(u-.5)*span3)),gap=dist(h.tip,p),speed=prior?dist(h.tip,prior):0
+ if(down&&!pin&&gap<.14)grab=h.tip
+ if(grab&&!down){fire(clamp(u),.85,false,0,h.tip);grab=null;contact=true}
+ if(gap>.055)contact=false
+ if(!down&&!contact&&gap<.035&&u>=0&&u<=1){fire(u,.45+speed*16,speed>.045,0,p);contact=true}
+ prior=h.tip
+ }else{grab=prior=null;contact=false}
+ }
+ pin=!!down
+ let dt=latest?Math.max(0,now-latest.t):9,pal=colors[opts.theme].map(x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)/255))
+ let eye=pose.views[0],depth=null
+ try{if(f.getDepthInformation&&s.depthUsage==='cpu-optimized')depth=f.getDepthInformation(eye)}catch{}
+ function occluded(p){
+ if(!depth)return false
+ let a=new DOMPoint(...p).matrixTransform(new DOMMatrix(eye.transform.inverse.matrix)),b=a.matrixTransform(new DOMMatrix(eye.projectionMatrix))
+ let x=.5+.5*b.x/b.w,y=.5-.5*b.y/b.w;if(x<0||x>=1||y<0||y>=1)return false
+ let z=depth.getDepthInMeters(x,y);return z>0&&z+.025<-a.z}
+ let count=Math.min(1200,Math.ceil(span3/.0013)),hidden=false
+ for(let i=0;i<=count;i++){
+ let u=i/count,p=add(center,mul(right,(u-.5)*span3))
+ if(grab&&h){let rel=sub(h.tip,center),k=dot(rel,right)/span3+.5;p=add(p,mul(sub(rel,mul(right,(k-.5)*span3)),Math.max(0,1-Math.abs(u-k)*2)))}
+ if(i%10===0)hidden=occluded(p);if(hidden)continue
+ for(let j=-1;j<=1;j++){
+ let wave=Math.sin(Math.PI*u)*(.024*j+.019*Math.exp(-dt*3)*Math.sin(dt*(32+Math.sqrt(hz(latest?.m||48)))*(.6+opts.tension*.01)-u*9))
+ let a=add(p,mul(up,wave)),color=locked?pal[Math.min(3,Math.floor(u*4))]:ready?[.1,1,.6]:[1,.4,.1]
+ point(a,mul(color,.085),.027+amp*.012);point(a,color,j?.006:.009)}
+ }
+ if(latest&&dt<.6){for(let i=0;i<36;i++){
+ let p=add(center,add(mul(right,(latest.u-.5)*span3+Math.sin(i*7)*dt*.2),mul(up,Math.cos(i*7)*dt*.2)))
+ point(p,pal[i%4],.018*(1-dt/.6))}}
+ draw(layer,pose,buffer.subarray(0,idx))
+ }
+ s.requestAnimationFrame(frame)
+ }catch(e){if(s)await s.end();touch('Spatial AR could not start. Check XR permissions. Camera and touch are available.')}
+}
+$('ar').onclick=spatial
+$('settings').onclick=()=>$('panel').hidden=!$('panel').hidden;$('done').onclick=()=>$('panel').hidden=true
+$('reset').onclick=()=>{reset();$('panel').hidden=true}
+$('hud').onclick=()=>{$('hud').textContent=document.body.classList.toggle('clean')?'Show':'Hide'}
+$('full').disabled=!document.fullscreenEnabled
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+$('snap').onclick=()=>c.toBlob(blob=>{let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AirString.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)})
+let recording,lastURL
+$('rec').disabled=!window.MediaRecorder||!c.captureStream
+$('rec').onclick=()=>{
+ if(recording?.state==='recording'){recording.stop();return}
+ if(mode===-1)touch();sound()
+ try{
+ let capture=c.captureStream(30),chunks=[]
+ if(dest)capture.addTrack(dest.stream.getAudioTracks()[0].clone())
+ let r=recording=new MediaRecorder(capture)
+ r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+ r.onstop=()=>{capture.getTracks().forEach(t=>t.stop());$('rec').textContent='● Rec';$('replay').disabled=false
+ if(lastURL)URL.revokeObjectURL(lastURL)
+ lastURL=URL.createObjectURL(new Blob(chunks,{type:r.mimeType}));let a=$('player').querySelector('a')
+ a.href=lastURL;a.download='AirString.'+(r.mimeType.includes('mp4')?'mp4':'webm');$('player').querySelector('video').src=lastURL;$('replay').click()}
+ r.start(500);$('rec').textContent='■ Stop'
+ }catch{hint.hidden=false;hint.textContent='Recording unavailable on this browser.'}
+}
+$('replay').onclick=()=>{$('player').hidden=false;$('panel').hidden=true}
+$('close').onclick=()=>{$('player').querySelector('video').pause();$('player').hidden=true}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!session){if(recording?.state==='recording')recording.stop();if(mode===1)touch('Camera paused. Tap Camera to resume.');ctx?.suspend()}else ctx?.resume()})
+</script></body></html>
